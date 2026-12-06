@@ -1,0 +1,6 @@
+{
+  "name": "KPSI Adventure",
+  "description": "Play Kelu Adventure, Sachin's Drive, and Hanish Trees, earn Kuhh Points, and compete on the live global leaderboard.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

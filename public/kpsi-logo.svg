@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0F1D3A"/>
+      <stop offset="55%" stop-color="#080E1C"/>
+      <stop offset="100%" stop-color="#171033"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="16" y1="16" x2="112" y2="112" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="50%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#F472B6"/>
+    </linearGradient>
+    <linearGradient id="gold" x1="40" y1="28" x2="88" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FEF08A"/>
+      <stop offset="50%" stop-color="#FACC15"/>
+      <stop offset="100%" stop-color="#FB923C"/>
+    </linearGradient>
+  </defs>
+  <rect x="6" y="6" width="116" height="116" rx="28" fill="url(#bg)" stroke="url(#ring)" stroke-width="5"/>
+  <circle cx="64" cy="64" r="38" stroke="#38BDF8" stroke-opacity="0.25" stroke-width="2" stroke-dasharray="6 6"/>
+  <!-- Stylized Gamepad / Crest -->
+  <path d="M38 54C38 46.268 44.268 40 52 40H76C83.732 40 90 46.268 90 54L94 74C95.2 80.5 90.2 86 83.6 86C79.4 86 75.5 83.8 73.4 80.2L70.5 75H57.5L54.6 80.2C52.5 83.8 48.6 86 44.4 86C37.8 86 32.8 80.5 34 74L38 54Z" fill="#0F1C38" stroke="url(#gold)" stroke-width="4" stroke-linejoin="round"/>
+  <!-- D-Pad -->
+  <path d="M49 52V64M43 58H55" stroke="#38BDF8" stroke-width="4.5" stroke-linecap="round"/>
+  <!-- Action Buttons -->
+  <circle cx="76" cy="54" r="3.2" fill="#FACC15"/>
+  <circle cx="82" cy="60" r="3.2" fill="#F472B6"/>
+  <circle cx="70" cy="60" r="3.2" fill="#34D399"/>
+  <circle cx="76" cy="66" r="3.2" fill="#38BDF8"/>
+  <!-- Top Crown Spark -->
+  <path d="M64 19L67 27L75 30L67 33L64 41L61 33L53 30L61 27L64 19Z" fill="url(#gold)"/>
+</svg>

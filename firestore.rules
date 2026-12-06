@@ -1,0 +1,634 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model
+// ===============================================================
+//
+// Collection: players
+// Document ID: [a-zA-Z0-9_-]{8,64} (playerId)
+// Fields:
+//   - authUid: string (optional on legacy docs, required == request.auth.uid on create, 1..128 chars; immutable once set)
+//   - displayName: string (required, 2..20 chars, ^[A-Za-z0-9 _\-*]{2,20}$)
+//   - emblem: string (required, one of 'compass', 'crown', 'flame', 'mountain', 'leaf', 'wheel')
+//   - nameColor: string (optional, 2..32 chars, ^[a-z0-9\-]+$; KPC cosmetics require kpcPoints >= 1)
+//   - nameAnim: string (optional, 2..32 chars, ^[a-z0-9\-]+$; KPC cosmetics require kpcPoints >= 1)
+//   - avatarIcon: string (optional, 2..32 chars, ^[a-z0-9\-]+$; KPC cosmetics require kpcPoints >= 1)
+//   - profileFrame: string (optional, 2..32 chars, ^[a-z0-9\-]+$; KPC cosmetics require kpcPoints >= 1)
+//   - totalKuhhPoints: int (required, >= 0; starts at 0)
+//   - kpcPoints: int (optional, 0..100000; starts at 0 if present; 1 KPC = 100,000,000 Kuhh)
+//   - gamesPlayed: int (required, >= 0; starts at 0)
+//   - bestKelu, bestSachin, bestHanish: int (required, >= 0; starts at 0)
+//   - bestAtharva, bestRudra, bestModi, bestVivek, bestTanishq, bestSpandan: int (optional, >= 0; starts at 0 if present)
+//   - lastScoreId: string (required, <= 64 chars; starts at '')
+//   - lastMissionClaimId: string (optional, <= 64 chars; starts at '' if present)
+//   - createdAt: timestamp (required, == request.time on create, immutable)
+//   - updatedAt: timestamp (required, == request.time on create and update)
+//
+// Collection: scores
+// Document ID: [a-zA-Z0-9_-]{8,64} (scoreId)
+// Fields:
+//   - playerId: string (required, valid ID, parent /players/{playerId} must exist and be owned by caller)
+//   - displayName: string (required, 2..20 chars)
+//   - emblem: string (required, valid emblem)
+//   - gameId: string (required, one of 9 valid gameIds)
+//   - rawScore: int (required, 0..5000000)
+//   - kuhhPoints: int (required, 0..250000)
+//   - summaryMetric: string (required, 1..64 chars)
+//   - createdAt: timestamp (required, == request.time)
+//
+// Collection: missionClaims
+// Document ID: {playerId}__{dateKey}__{missionId} (8..64 chars)
+// Fields:
+//   - playerId: string (required, valid ID, parent /players/{playerId} must exist and be owned by caller)
+//   - missionId: string (required, 3..24 chars, ^[a-z0-9_-]+$)
+//   - dateKey: string (required, YYYY-MM-DD)
+//   - bonusKuhh: int (required, 1..500)
+//   - createdAt: timestamp (required, == request.time)
+//
+// Collection: chatMessages
+// Document ID: [a-zA-Z0-9_-]{8,64} (messageId)
+// Fields:
+//   - playerId: string (required, valid ID, parent /players/{playerId} must exist and be owned by caller)
+//   - displayName: string (required, 2..20 chars)
+//   - emblem: string (required, valid emblem)
+//   - text: string (required, 1..200 chars)
+//   - createdAt: timestamp (required, == request.time)
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Shared Primitive & Auth Helpers
+    // ===============================================================
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Allows legacy profiles (no authUid yet) to be claimed on first authenticated write,
+    // while strictly locking any profile with authUid to its Firebase Auth owner.
+    function isPlayerOwner(prevData) {
+      return isAuthenticated()
+        && (!('authUid' in prevData) || prevData.authUid == request.auth.uid);
+    }
+
+    function isParentPlayerOwner(playerId) {
+      let playerPath = /databases/$(database)/documents/players/$(playerId);
+      return isAuthenticated()
+        && exists(playerPath)
+        && isPlayerOwner(get(playerPath).data);
+    }
+
+    function isValidAuthUidTransition(prev, next) {
+      return ('authUid' in prev)
+        ? (('authUid' in next) && next.authUid == prev.authUid)
+        : (!('authUid' in next) || next.authUid == request.auth.uid);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 8 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAuthUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128;
+    }
+
+    function isValidDisplayName(name) {
+      return name is string
+        && name.size() >= 2
+        && name.size() <= 20
+        && name.matches('^[A-Za-z0-9 _\\-\\*]{2,20}$');
+    }
+
+    function isValidEmblem(emblem) {
+      return emblem is string
+        && emblem in ['compass', 'crown', 'flame', 'mountain', 'leaf', 'wheel'];
+    }
+
+    function isValidCosmeticToken(v) {
+      return v is string && v.size() >= 2 && v.size() <= 32 && v.matches('^[a-z0-9\\-]+$');
+    }
+
+    function isKpcCosmeticId(id) {
+      return id in ['color-kpc-imperial', 'anim-kpc-singularity', 'icon-kpc-orb', 'frame-kpc-prism', 'kpc-orb'];
+    }
+
+    function isValidGameId(gameId) {
+      return gameId is string
+        && gameId in [
+          'kelu-adventure',
+          'sachins-drive',
+          'hanish-trees',
+          'atharva-mendhak',
+          'rudra-maid',
+          'modi-chaiwala',
+          'vivek-exercise',
+          'tanishq-andhbhakt',
+          'spandan-coder'
+        ];
+    }
+
+    function isValidSummaryMetric(metric) {
+      return metric is string
+        && metric.size() >= 1
+        && metric.size() <= 64;
+    }
+
+    function isValidMissionId(missionId) {
+      return missionId is string
+        && missionId.size() >= 3
+        && missionId.size() <= 24
+        && missionId.matches('^[a-z0-9_\\-]+$');
+    }
+
+    function isValidDateKey(dateKey) {
+      return dateKey is string
+        && dateKey.size() == 10
+        && dateKey.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidChatText(text) {
+      return text is string
+        && text.size() >= 1
+        && text.size() <= 200
+        && text.matches('^[A-Za-z0-9 _\\-\\*\\.\\,\\!\\?\\:\\;\\\'\\(\\)\\+\\&\\/]{1,200}$');
+    }
+
+    function bestOrZero(data, field) {
+      return field in data ? data[field] : 0;
+    }
+
+    function matchesBestTransition(gameId, scoreKuhh, prev, next, targetGame, field) {
+      return gameId == targetGame
+        ? bestOrZero(next, field) == (scoreKuhh > bestOrZero(prev, field) ? scoreKuhh : bestOrZero(prev, field))
+        : bestOrZero(next, field) == bestOrZero(prev, field);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used in both create and update)
+    // ===============================================================
+
+    // Validation Blueprint: PlayerProfile
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'displayName',
+          'emblem',
+          'totalKuhhPoints',
+          'gamesPlayed',
+          'bestKelu',
+          'bestSachin',
+          'bestHanish',
+          'lastScoreId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'authUid',
+          'displayName',
+          'emblem',
+          'nameColor',
+          'nameAnim',
+          'avatarIcon',
+          'profileFrame',
+          'totalKuhhPoints',
+          'kpcPoints',
+          'gamesPlayed',
+          'bestKelu',
+          'bestSachin',
+          'bestHanish',
+          'bestAtharva',
+          'bestRudra',
+          'bestModi',
+          'bestVivek',
+          'bestTanishq',
+          'bestSpandan',
+          'lastScoreId',
+          'lastMissionClaimId',
+          'createdAt',
+          'updatedAt'
+        ])
+        && (!('authUid' in data) || isValidAuthUid(data.authUid))
+        && isValidDisplayName(data.displayName)
+        && isValidEmblem(data.emblem)
+        && (!('nameColor' in data) || isValidCosmeticToken(data.nameColor))
+        && (!('nameAnim' in data) || isValidCosmeticToken(data.nameAnim))
+        && (!('avatarIcon' in data) || isValidCosmeticToken(data.avatarIcon))
+        && (!('profileFrame' in data) || isValidCosmeticToken(data.profileFrame))
+        && data.totalKuhhPoints is int && data.totalKuhhPoints >= 0
+        && (!('kpcPoints' in data) || (data.kpcPoints is int && data.kpcPoints >= 0 && data.kpcPoints <= 100000))
+        && (
+          !(
+            ('nameColor' in data && isKpcCosmeticId(data.nameColor)) ||
+            ('nameAnim' in data && isKpcCosmeticId(data.nameAnim)) ||
+            ('avatarIcon' in data && isKpcCosmeticId(data.avatarIcon)) ||
+            ('profileFrame' in data && isKpcCosmeticId(data.profileFrame))
+          ) || bestOrZero(data, 'kpcPoints') >= 1
+        )
+        && data.gamesPlayed is int && data.gamesPlayed >= 0
+        && data.bestKelu is int && data.bestKelu >= 0
+        && data.bestSachin is int && data.bestSachin >= 0
+        && data.bestHanish is int && data.bestHanish >= 0
+        && (!('bestAtharva' in data) || (data.bestAtharva is int && data.bestAtharva >= 0))
+        && (!('bestRudra' in data) || (data.bestRudra is int && data.bestRudra >= 0))
+        && (!('bestModi' in data) || (data.bestModi is int && data.bestModi >= 0))
+        && (!('bestVivek' in data) || (data.bestVivek is int && data.bestVivek >= 0))
+        && (!('bestTanishq' in data) || (data.bestTanishq is int && data.bestTanishq >= 0))
+        && (!('bestSpandan' in data) || (data.bestSpandan is int && data.bestSpandan >= 0))
+        && data.lastScoreId is string && data.lastScoreId.size() <= 64
+        && (!('lastMissionClaimId' in data) || (data.lastMissionClaimId is string && data.lastMissionClaimId.size() <= 64))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: ScoreEntry
+    function isValidScore(data) {
+      return data.keys().hasAll([
+          'playerId',
+          'displayName',
+          'emblem',
+          'gameId',
+          'rawScore',
+          'kuhhPoints',
+          'summaryMetric',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId',
+          'displayName',
+          'emblem',
+          'gameId',
+          'rawScore',
+          'kuhhPoints',
+          'summaryMetric',
+          'createdAt'
+        ])
+        && isValidId(data.playerId)
+        && isValidDisplayName(data.displayName)
+        && isValidEmblem(data.emblem)
+        && isValidGameId(data.gameId)
+        && data.rawScore is int && data.rawScore >= 0
+        && data.kuhhPoints is int && data.kuhhPoints >= 0
+        && isValidSummaryMetric(data.summaryMetric)
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: MissionClaim
+    function isValidMissionClaim(data) {
+      return data.keys().hasAll([
+          'playerId',
+          'missionId',
+          'dateKey',
+          'bonusKuhh',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId',
+          'missionId',
+          'dateKey',
+          'bonusKuhh',
+          'createdAt'
+        ])
+        && isValidId(data.playerId)
+        && isValidMissionId(data.missionId)
+        && isValidDateKey(data.dateKey)
+        && data.bonusKuhh is int && data.bonusKuhh >= 1 && data.bonusKuhh <= 500
+        && data.createdAt is timestamp;
+    }
+
+    // Validation Blueprint: ChatMessage
+    function isValidChatMessage(data) {
+      return data.keys().hasAll([
+          'playerId',
+          'displayName',
+          'emblem',
+          'text',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'playerId',
+          'displayName',
+          'emblem',
+          'text',
+          'createdAt'
+        ])
+        && isValidId(data.playerId)
+        && isValidDisplayName(data.displayName)
+        && isValidEmblem(data.emblem)
+        && isValidChatText(data.text)
+        && data.createdAt is timestamp;
+    }
+
+    // ===============================================================
+    // Strict Player Update Transitions
+    // ===============================================================
+
+    // Action 1: Update display name, emblem & avatar icon without touching points or KPC
+    function isProfileRenameAction() {
+      let next = incoming();
+      let prev = existing();
+      return next.diff(prev).affectedKeys().hasOnly(['displayName', 'emblem', 'avatarIcon', 'authUid', 'updatedAt'])
+        && next.totalKuhhPoints == prev.totalKuhhPoints
+        && bestOrZero(next, 'kpcPoints') == bestOrZero(prev, 'kpcPoints')
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time;
+    }
+
+    // Action 2: Atomically record a newly created score entry (prevents replay & point tampering)
+    function isAtomicScoreRecordAction(playerId) {
+      let next = incoming();
+      let prev = existing();
+      let scorePath = /databases/$(database)/documents/scores/$(next.lastScoreId);
+      let scoreData = getAfter(scorePath).data;
+      return next.diff(prev).affectedKeys().hasOnly([
+          'totalKuhhPoints',
+          'gamesPlayed',
+          'bestKelu',
+          'bestSachin',
+          'bestHanish',
+          'bestAtharva',
+          'bestRudra',
+          'bestModi',
+          'bestVivek',
+          'bestTanishq',
+          'bestSpandan',
+          'lastScoreId',
+          'authUid',
+          'updatedAt'
+        ])
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && isValidId(next.lastScoreId)
+        && next.lastScoreId != prev.lastScoreId
+        && !exists(scorePath)
+        && existsAfter(scorePath)
+        && scoreData.playerId == playerId
+        && scoreData.rawScore is int && scoreData.rawScore >= 0
+        && scoreData.kuhhPoints is int && scoreData.kuhhPoints >= 0
+        && next.totalKuhhPoints == prev.totalKuhhPoints + scoreData.kuhhPoints
+        && bestOrZero(next, 'kpcPoints') == bestOrZero(prev, 'kpcPoints')
+        && next.gamesPlayed == prev.gamesPlayed + 1;
+    }
+
+    // Action 3: Atomically claim a Daily Mission bonus Kuhh reward (strictly once per player/day/mission)
+    function isAtomicMissionClaimAction(playerId) {
+      let next = incoming();
+      let prev = existing();
+      let claimPath = /databases/$(database)/documents/missionClaims/$(next.lastMissionClaimId);
+      let claimData = getAfter(claimPath).data;
+      return next.diff(prev).affectedKeys().hasOnly([
+          'totalKuhhPoints',
+          'lastMissionClaimId',
+          'authUid',
+          'updatedAt'
+        ])
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && isValidId(next.lastMissionClaimId)
+        && (!('lastMissionClaimId' in prev) || next.lastMissionClaimId != prev.lastMissionClaimId)
+        && !exists(claimPath)
+        && existsAfter(claimPath)
+        && claimData.playerId == playerId
+        && claimData.bonusKuhh is int
+        && claimData.bonusKuhh >= 1
+        && claimData.bonusKuhh <= 500
+        && next.totalKuhhPoints == prev.totalKuhhPoints + claimData.bonusKuhh
+        && bestOrZero(next, 'kpcPoints') == bestOrZero(prev, 'kpcPoints');
+    }
+
+    // Action 4: Atomically convert 100,000,000 Kuhh Points into +1 KPC Coin
+    function isAtomicKpcExchangeAction() {
+      let next = incoming();
+      let prev = existing();
+      let changed = next.diff(prev).affectedKeys();
+      return (
+          changed.hasOnly(['totalKuhhPoints', 'kpcPoints', 'updatedAt']) ||
+          changed.hasOnly(['totalKuhhPoints', 'kpcPoints', 'authUid', 'updatedAt'])
+        )
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && prev.totalKuhhPoints is int
+        && prev.totalKuhhPoints >= 100000000
+        && next.totalKuhhPoints == prev.totalKuhhPoints - 100000000
+        && ('kpcPoints' in next)
+        && next.kpcPoints == bestOrZero(prev, 'kpcPoints') + 1;
+    }
+
+    // Action 5: Equip public profile cosmetics without touching points, KPC, or scores
+    function isCosmeticEquipAction() {
+      let next = incoming();
+      let prev = existing();
+      return next.diff(prev).affectedKeys().hasOnly(['nameColor', 'nameAnim', 'avatarIcon', 'profileFrame', 'emblem', 'authUid', 'updatedAt'])
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && isValidAuthUidTransition(prev, next)
+        && bestOrZero(next, 'totalKuhhPoints') == bestOrZero(prev, 'totalKuhhPoints')
+        && bestOrZero(next, 'kpcPoints') == bestOrZero(prev, 'kpcPoints');
+    }
+
+    // Action 6: Atomically deduct Kuhh Points for a bounded Shop purchase & optionally equip cosmetics
+    function isAtomicShopPurchaseAction() {
+      let next = incoming();
+      let prev = existing();
+      return next.diff(prev).affectedKeys().hasOnly(['totalKuhhPoints', 'nameColor', 'nameAnim', 'avatarIcon', 'profileFrame', 'emblem', 'authUid', 'updatedAt'])
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && isValidAuthUidTransition(prev, next)
+        && bestOrZero(next, 'kpcPoints') == bestOrZero(prev, 'kpcPoints')
+        && prev.totalKuhhPoints is int
+        && next.totalKuhhPoints is int
+        && next.totalKuhhPoints >= 0
+        && next.totalKuhhPoints < prev.totalKuhhPoints
+        && (prev.totalKuhhPoints - next.totalKuhhPoints) <= 50000;
+    }
+
+    // Action 7: Reconcile legacy local spentKuhh balance down into Firestore totalKuhhPoints (monotonic decrease only)
+    function isWalletReconcileAction() {
+      let next = incoming();
+      let prev = existing();
+      return next.diff(prev).affectedKeys().hasOnly(['totalKuhhPoints', 'nameColor', 'nameAnim', 'avatarIcon', 'profileFrame', 'emblem', 'authUid', 'updatedAt'])
+        && next.createdAt == prev.createdAt
+        && next.updatedAt == request.time
+        && isValidAuthUidTransition(prev, next)
+        && bestOrZero(next, 'kpcPoints') == bestOrZero(prev, 'kpcPoints')
+        && prev.totalKuhhPoints is int
+        && next.totalKuhhPoints is int
+        && next.totalKuhhPoints >= 0
+        && next.totalKuhhPoints < prev.totalKuhhPoints;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Collection: players (Public leaderboard profiles, zero PII; owner-locked writes via Firebase Auth)
+    match /players/{playerId} {
+      allow get: if isValidId(playerId);
+      allow list: if resource.data.totalKuhhPoints >= 0;
+
+      allow create: if isAuthenticated()
+        && isValidId(playerId)
+        && isValidPlayer(incoming())
+        && ('authUid' in incoming())
+        && incoming().authUid == request.auth.uid
+        && incoming().totalKuhhPoints == 0
+        && incoming().gamesPlayed == 0
+        && (!('kpcPoints' in incoming()) || incoming().kpcPoints == 0)
+        && incoming().bestKelu == 0
+        && incoming().bestSachin == 0
+        && incoming().bestHanish == 0
+        && (!('bestAtharva' in incoming()) || incoming().bestAtharva == 0)
+        && (!('bestRudra' in incoming()) || incoming().bestRudra == 0)
+        && (!('bestModi' in incoming()) || incoming().bestModi == 0)
+        && (!('bestVivek' in incoming()) || incoming().bestVivek == 0)
+        && (!('bestTanishq' in incoming()) || incoming().bestTanishq == 0)
+        && (!('bestSpandan' in incoming()) || incoming().bestSpandan == 0)
+        && incoming().lastScoreId == ''
+        && (!('lastMissionClaimId' in incoming()) || incoming().lastMissionClaimId == '')
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAuthenticated()
+        && isValidId(playerId)
+        && isPlayerOwner(existing())
+        && isValidPlayer(incoming())
+        && isValidAuthUidTransition(existing(), incoming())
+        && (
+          isProfileRenameAction() ||
+          isAtomicScoreRecordAction(playerId) ||
+          isAtomicMissionClaimAction(playerId) ||
+          isAtomicKpcExchangeAction() ||
+          isCosmeticEquipAction() ||
+          isAtomicShopPurchaseAction() ||
+          isWalletReconcileAction()
+        );
+
+      allow delete: if isAuthenticated()
+        && isValidId(playerId)
+        && isPlayerOwner(existing());
+    }
+
+    // Collection: scores (Immutable arcade run ledger)
+    match /scores/{scoreId} {
+      allow get: if isValidId(scoreId);
+      allow list: if resource.data.kuhhPoints >= 0;
+
+      allow create: if isAuthenticated()
+        && isValidId(scoreId)
+        && isValidScore(incoming())
+        && incoming().createdAt == request.time
+        && isParentPlayerOwner(incoming().playerId);
+
+      allow update: if false;
+      allow delete: if isAuthenticated()
+        && isValidId(playerId)
+        && isPlayerOwner(existing());
+    }
+
+    // Collection: missionClaims (Immutable daily mission reward claims, deterministic once-per-day ID)
+    match /missionClaims/{claimId} {
+      allow get: if isValidId(claimId);
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidId(claimId)
+        && isValidMissionClaim(incoming())
+        && claimId == incoming().playerId + '__' + incoming().dateKey + '__' + incoming().missionId
+        && incoming().createdAt == request.time
+        && isParentPlayerOwner(incoming().playerId);
+
+      allow update: if false;
+      allow delete: if isAuthenticated()
+        && isValidId(playerId)
+        && isPlayerOwner(existing());
+    }
+
+    // Collection: chatMessages (Immutable moderated global Basecamp chat feed)
+    match /chatMessages/{messageId} {
+      allow get: if isValidId(messageId);
+      allow list: if resource.data.createdAt > timestamp.date(2020, 1, 1);
+
+      allow create: if isAuthenticated()
+        && isValidId(messageId)
+        && isValidChatMessage(incoming())
+        && incoming().createdAt == request.time
+        && isParentPlayerOwner(incoming().playerId);
+
+      allow update: if false;
+      allow delete: if isAuthenticated()
+        && isValidId(playerId)
+        && isPlayerOwner(existing());
+    }
+
+    // Collection: parties (Real-time 2-player party rooms keyed by 4-letter uppercase code)
+    function isValidPartyCode(code) {
+      return code is string && code.size() == 4 && code.matches('^[A-Z]{4}$');
+    }
+
+    function isValidPartyStatus(status) {
+      return status in ['waiting', 'ready', 'playing', 'ended'];
+    }
+
+    function isValidPartyMember(member) {
+      return member is map
+        && member.keys().hasAll(['playerId', 'displayName', 'emblem', 'connected', 'lastSeenMs'])
+        && member.playerId is string && member.playerId.size() >= 2 && member.playerId.size() <= 64
+        && member.displayName is string && member.displayName.size() >= 1 && member.displayName.size() <= 24
+        && isValidEmblem(member.emblem)
+        && member.connected is bool
+        && member.lastSeenMs is int;
+    }
+
+    match /parties/{roomCode} {
+      allow get: if isAuthenticated() && isValidPartyCode(roomCode);
+      allow list: if false;
+
+      allow create: if isAuthenticated()
+        && isValidPartyCode(roomCode)
+        && incoming().code == roomCode
+        && incoming().playerCount == 1
+        && incoming().maxPlayers == 2
+        && isValidGameId(incoming().gameId)
+        && isValidPartyStatus(incoming().status)
+        && isValidPartyMember(incoming().host)
+        && incoming().host.authUid == request.auth.uid
+        && incoming().guest == null;
+
+      allow update: if isAuthenticated()
+        && isValidPartyCode(roomCode)
+        && incoming().code == existing().code
+        && incoming().maxPlayers == 2
+        && incoming().playerCount >= 1
+        && incoming().playerCount <= 2
+        && isValidGameId(incoming().gameId)
+        && isValidPartyStatus(incoming().status)
+        && (
+          // Host or existing guest updating state / leaving / starting
+          existing().host.authUid == request.auth.uid ||
+          (existing().guest != null && existing().guest.authUid == request.auth.uid) ||
+          // New guest joining a waiting room that is not full
+          (existing().guest == null
+            && existing().playerCount == 1
+            && incoming().guest != null
+            && incoming().guest.authUid == request.auth.uid
+            && incoming().playerCount == 2)
+        );
+
+      allow delete: if isAuthenticated()
+        && isValidPartyCode(roomCode)
+        && existing().host.authUid == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <linearGradient id="saffronSky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#1E0B05" />
+      <stop offset="55%" stop-color="#451A03" />
+      <stop offset="100%" stop-color="#7C2D12" />
+    </linearGradient>
+    <radialGradient id="lotusSun" cx="0.5" cy="0.42" r="0.48">
+      <stop offset="0%" stop-color="#FACC15" stop-opacity="0.72" />
+      <stop offset="45%" stop-color="#FF6B00" stop-opacity="0.28" />
+      <stop offset="100%" stop-color="#7C2D12" stop-opacity="0" />
+    </radialGradient>
+    <linearGradient id="orangePetal" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FED7AA" />
+      <stop offset="45%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+    <linearGradient id="orangeCenter" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FB923C" />
+      <stop offset="100%" stop-color="#EA580C" />
+    </linearGradient>
+    <linearGradient id="greenSepal" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#4ADE80" />
+      <stop offset="100%" stop-color="#16A34A" />
+    </linearGradient>
+    <filter id="saffronGlow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="10" result="blur" />
+      <feMerge>
+        <feMergeNode in="blur" />
+        <feMergeNode in="SourceGraphic" />
+      </feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1280" height="720" fill="url(#saffronSky)" />
+  <rect width="1280" height="720" fill="url(#lotusSun)" />
+
+  <!-- Festival Light Rays -->
+  <g fill="#FF8C00" opacity="0.11">
+    <polygon points="640,320 120,0 320,0" />
+    <polygon points="640,320 520,0 760,0" />
+    <polygon points="640,320 960,0 1160,0" />
+  </g>
+
+  <!-- Distant Stage -->
+  <path d="M0 595 Q640 535 1280 595 L1280 720 L0 720 Z" fill="#2A0E04" />
+  <rect x="260" y="560" width="760" height="160" rx="22" fill="#431407" stroke="#FB923C" stroke-width="4" />
+
+  <!-- Exact 5-Petal Orange Lotus with 3 Green Sepals & Curved Black Stem -->
+  <g transform="translate(640, 235) scale(1.45)" filter="url(#saffronGlow)">
+    <!-- Outer Left Petal -->
+    <path d="M-28 38 C-82 32 -98 -28 -118 -72 C-76 -62 -52 -32 -42 2 Z" fill="url(#orangePetal)" stroke="#0A0A0A" stroke-width="6" stroke-linejoin="round" />
+    <!-- Outer Right Petal -->
+    <path d="M28 38 C82 32 98 -28 118 -72 C76 -62 52 -32 42 2 Z" fill="url(#orangePetal)" stroke="#0A0A0A" stroke-width="6" stroke-linejoin="round" />
+    <!-- Inner Left Petal -->
+    <path d="M-16 38 C-56 26 -62 -28 -64 -78 C-34 -56 -22 -24 -16 10 Z" fill="url(#orangeCenter)" stroke="#0A0A0A" stroke-width="6" stroke-linejoin="round" />
+    <!-- Inner Right Petal -->
+    <path d="M16 38 C56 26 62 -28 64 -78 C34 -56 22 -24 16 10 Z" fill="url(#orangeCenter)" stroke="#0A0A0A" stroke-width="6" stroke-linejoin="round" />
+    <!-- Center Tall Pointed Petal -->
+    <path d="M0 -88 C-32 -36 -38 22 0 42 C38 22 32 -36 0 -88 Z" fill="url(#orangeCenter)" stroke="#0A0A0A" stroke-width="6" stroke-linejoin="round" />
+    <!-- Green Left Sepal -->
+    <path d="M-18 40 C-44 36 -66 44 -86 58 C-56 66 -32 62 -14 50 Z" fill="url(#greenSepal)" stroke="#0A0A0A" stroke-width="5.5" stroke-linejoin="round" />
+    <!-- Green Right Sepal -->
+    <path d="M18 40 C44 36 66 44 86 58 C56 66 32 62 14 50 Z" fill="url(#greenSepal)" stroke="#0A0A0A" stroke-width="5.5" stroke-linejoin="round" />
+    <!-- Green Center Calyx -->
+    <path d="M-24 44 C-12 36 12 36 24 44 C26 64 12 72 0 74 C-12 72 -26 64 -24 44 Z" fill="url(#greenSepal)" stroke="#0A0A0A" stroke-width="5.5" stroke-linejoin="round" />
+    <!-- Curved Black Stem Base -->
+    <path d="M-8 74 C-4 94 -12 114 -40 112" fill="none" stroke="#0A0A0A" stroke-width="6" stroke-linecap="round" />
+    <path d="M8 74 C4 94 10 116 30 116" fill="none" stroke="#0A0A0A" stroke-width="6" stroke-linecap="round" />
+  </g>
+
+  <!-- Tanishq Holding Palki Ready to Bounce Lotuses -->
+  <g transform="translate(640, 500)">
+    <path d="M-54 -40 L54 -40 L68 88 L-68 88 Z" fill="#FF6B00" stroke="#431407" stroke-width="4" />
+    <path d="M-38 -42 L-16 86 L-44 86 L-56 -36 Z" fill="#FACC15" />
+    <path d="M38 -42 L16 86 L44 86 L56 -36 Z" fill="#FACC15" />
+    <circle cx="0" cy="-84" r="38" fill="#E2A476" stroke="#431407" stroke-width="3.5" />
+    <path d="M-38 -98 Q0 -136 38 -98 Z" fill="#1E1B18" />
+    <rect x="-3" y="-108" width="6" height="14" rx="2" fill="#FF6B00" />
+    <rect x="-28" y="-88" width="24" height="13" rx="4" fill="#18181B" stroke="#FACC15" stroke-width="2" />
+    <rect x="4" y="-88" width="24" height="13" rx="4" fill="#18181B" stroke="#FACC15" stroke-width="2" />
+    <path d="M-14 -62 Q0 -50 14 -62" fill="none" stroke="#431407" stroke-width="3.5" stroke-linecap="round" />
+  </g>
+</svg>
